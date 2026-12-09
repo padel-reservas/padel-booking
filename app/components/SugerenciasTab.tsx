@@ -11,6 +11,7 @@ type Props = {
   suggestions: Suggestion[];
   responsesBySuggestionId: Map<number, SuggestionResponse[]>;
   myPlayerName: string;
+  playerNames: string[];
   adminUnlocked: boolean;
   adminAction: (action: any) => Promise<ActionResult>;
   loadData: () => Promise<void>;
@@ -87,6 +88,7 @@ export default function SugerenciasTab({
   suggestions,
   responsesBySuggestionId,
   myPlayerName,
+  playerNames,
   adminUnlocked,
   adminAction,
   loadData,
@@ -95,7 +97,11 @@ export default function SugerenciasTab({
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [note, setNote] = useState('');
+  const [showCompanions, setShowCompanions] = useState(false);
+  const [companions, setCompanions] = useState<string[]>(['', '', '']);
   const [saving, setSaving] = useState(false);
+  const [addingFor, setAddingFor] = useState<number | null>(null);
+  const [addName, setAddName] = useState('');
   const [busyId, setBusyId] = useState<number | null>(null);
   const [nameById, setNameById] = useState<Record<number, string>>({});
 
@@ -152,8 +158,24 @@ export default function SugerenciasTab({
     if (!date || !time) return alert('Elegí día y hora.');
     if (isPast(date, time)) return alert('Ese horario ya pasó.');
 
+    const players: string[] = [];
+    for (const raw of showCompanions ? companions : []) {
+      const n = raw.trim();
+      if (!n) continue;
+      if (norm(n) === norm(name)) return alert(`${n} ya cuenta como jugador 1 (sos vos).`);
+      if (players.some((p) => norm(p) === norm(n))) return alert(`${n} está repetido.`);
+      players.push(n);
+    }
+
     setSaving(true);
-    const res = await adminAction({ action: 'createSuggestion', author: name, date, time, message: note.trim() });
+    const res = await adminAction({
+      action: 'createSuggestion',
+      author: name,
+      date,
+      time,
+      message: note.trim(),
+      players,
+    });
     setSaving(false);
     if (!res.ok) return;
 
@@ -161,7 +183,25 @@ export default function SugerenciasTab({
     setDate('');
     setTime('');
     setNote('');
+    setCompanions(['', '', '']);
+    setShowCompanions(false);
     await loadData();
+  }
+
+  async function addPlayer(s: Suggestion) {
+    const name = addName.trim();
+    if (!name) return;
+    if (playersOf(s).some((p) => norm(p) === norm(name))) return alert(`${name} ya está en el turno.`);
+    const ok = await run(s.id, { action: 'joinSuggestion', suggestionId: s.id, name });
+    if (ok) {
+      setAddName('');
+      setAddingFor(null);
+    }
+  }
+
+  async function removePlayer(s: Suggestion, name: string) {
+    if (!window.confirm(`¿Sacar a ${name} de este turno?`)) return;
+    await run(s.id, { action: 'leaveSuggestion', suggestionId: s.id, name });
   }
 
   async function join(s: Suggestion) {
@@ -300,7 +340,27 @@ export default function SugerenciasTab({
                 fontSize: 14,
               }}
             >
-              {players[i] || 'Lugar libre'}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                <span>{players[i] || 'Lugar libre'}</span>
+                {canEdit && i > 0 && players[i] && !past && (
+                  <button
+                    onClick={() => removePlayer(s, players[i])}
+                    disabled={busy}
+                    aria-label={`Sacar a ${players[i]}`}
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      color: '#94a3b8',
+                      cursor: 'pointer',
+                      fontSize: 16,
+                      lineHeight: 1,
+                      padding: 0,
+                    }}
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -343,6 +403,32 @@ export default function SugerenciasTab({
           </div>
         )}
 
+        {addingFor === s.id && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            <input
+              type="text"
+              list="padel-player-names"
+              value={addName}
+              onChange={(e) => setAddName(e.target.value)}
+              placeholder="Nombre del jugador"
+              autoFocus
+              style={{ ...input, minWidth: 170 }}
+            />
+            <button onClick={() => addPlayer(s)} disabled={busy} style={{ ...btnPrimary, opacity: busy ? 0.6 : 1 }}>
+              Agregar
+            </button>
+            <button
+              onClick={() => {
+                setAddingFor(null);
+                setAddName('');
+              }}
+              style={btnSecondary}
+            >
+              Cancelar
+            </button>
+          </div>
+        )}
+
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
           {!isAuthor && !joined && !full && !noCourt && !past && (
             <>
@@ -362,6 +448,18 @@ export default function SugerenciasTab({
           {!past && (
             <button onClick={() => copyForWhatsApp(s)} style={btnSecondary}>
               Copiar para WhatsApp
+            </button>
+          )}
+
+          {canEdit && !full && !noCourt && !past && addingFor !== s.id && (
+            <button
+              onClick={() => {
+                setAddingFor(s.id);
+                setAddName('');
+              }}
+              style={btnSecondary}
+            >
+              + Agregar jugador
             </button>
           )}
 
@@ -460,6 +558,12 @@ export default function SugerenciasTab({
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      <datalist id="padel-player-names">
+        {playerNames.map((n) => (
+          <option key={n} value={n} />
+        ))}
+      </datalist>
+
       {replacements.length > 0 && (
         <div style={{ ...card, border: '1px solid #fecaca' }}>
           <h2 style={{ marginTop: 0, color: '#991b1b' }}>Reemplazos urgentes</h2>
@@ -470,7 +574,7 @@ export default function SugerenciasTab({
       <div style={card}>
         <h2 style={{ marginTop: 0, marginBottom: 4 }}>Proponer turno</h2>
         <div style={{ fontSize: 13, color: '#64748b', marginBottom: 12 }}>
-          Elegí día y hora. Vos ya contás como jugador; cuando se sumen 4, se saca el turno.
+          Elegí día y hora. Vos ya contás como jugador; si ya sabés con quién jugás, agregalos. Cuando estén los 4, se saca el turno.
         </div>
 
         <div style={{ display: 'grid', gap: 10 }}>
@@ -494,6 +598,47 @@ export default function SugerenciasTab({
               <input type="time" value={time} onChange={(e) => setTime(e.target.value)} style={input} />
             </div>
           </div>
+
+          {!showCompanions ? (
+            <div>
+              <button onClick={() => setShowCompanions(true)} style={btnSecondary}>
+                + Ya tengo jugadores
+              </button>
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gap: 6 }}>
+              <div style={{ fontSize: 12, color: '#64748b' }}>
+                Jugadores confirmados (opcional). Dejá vacío el lugar que falta.
+              </div>
+              <div style={{ ...input, background: '#f8fafc', color: '#475569' }}>
+                1. {me || author.trim() || 'Vos'}
+              </div>
+              {companions.map((value, i) => (
+                <input
+                  key={i}
+                  type="text"
+                  list="padel-player-names"
+                  value={value}
+                  onChange={(e) =>
+                    setCompanions((prev) => prev.map((v, j) => (j === i ? e.target.value : v)))
+                  }
+                  placeholder={`${i + 2}. Jugador (opcional)`}
+                  style={input}
+                />
+              ))}
+              <div>
+                <button
+                  onClick={() => {
+                    setCompanions(['', '', '']);
+                    setShowCompanions(false);
+                  }}
+                  style={{ ...btnSecondary, padding: '6px 10px', fontSize: 13 }}
+                >
+                  Quitar jugadores
+                </button>
+              </div>
+            </div>
+          )}
 
           <input
             type="text"

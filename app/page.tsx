@@ -805,6 +805,14 @@ export default function Page() {
     return slotsWithPlayers.find((slot) => slot.id === selectedPaymentSlotId) || null;
   }, [selectedPaymentSlotId, slotsWithPlayers]);
 
+  const suggestionPlayerNames = useMemo(
+    () =>
+      Array.from(new Set(rankingPlayers.map((p) => p.name.trim()).filter(Boolean))).sort((a, b) =>
+        a.localeCompare(b, 'es')
+      ),
+    [rankingPlayers]
+  );
+
   const responsesBySuggestionId = useMemo(() => {
     const map = new Map<number, SuggestionResponse[]>();
     for (const response of suggestionResponses) {
@@ -2455,6 +2463,7 @@ export default function Page() {
           suggestions={suggestions}
           responsesBySuggestionId={responsesBySuggestionId}
           myPlayerName={myPlayerName}
+          playerNames={suggestionPlayerNames}
           adminUnlocked={adminUnlocked}
           adminAction={adminAction}
           loadData={loadData}

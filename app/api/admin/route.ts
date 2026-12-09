@@ -650,21 +650,45 @@ export async function POST(req: Request) {
       if (!author) return bad('Elegí tu jugador en Ranking o escribí tu nombre.');
       if (!date || !time) return bad('Elegí día y hora.');
 
+      // Compañeros que ya están confirmados (opcional): hasta 3, sin repetir ni incluir al autor
+      const extraPlayers: string[] = [];
+      for (const raw of Array.isArray(body.players) ? body.players : []) {
+        const n = cleanName(raw);
+        if (!n || sameName(n, author) || extraPlayers.some((x) => sameName(x, n))) continue;
+        extraPlayers.push(n);
+      }
+      if (extraPlayers.length > MAX_PLAYERS - 1) return bad(`Podés sumar hasta ${MAX_PLAYERS - 1} jugadores más.`);
+
       const dupError = await checkProposalConflicts(date, time, null);
       if (dupError) return bad(dupError);
 
-      const { error } = await supabase.from('suggestions').insert({
-        author_name: author,
-        type: 'availability',
-        message: note || `Sacar turno ${date} ${time}`,
-        suggested_date: date,
-        suggested_time: time,
-        is_urgent: false,
-        status: 'open',
-        is_booking_request: true,
-        booking_status: 'open',
-      });
-      if (error) return bad(`No se pudo guardar la propuesta: ${error.message}`);
+      const { data: created, error } = await supabase
+        .from('suggestions')
+        .insert({
+          author_name: author,
+          type: 'availability',
+          message: note || `Sacar turno ${date} ${time}`,
+          suggested_date: date,
+          suggested_time: time,
+          is_urgent: false,
+          status: 'open',
+          is_booking_request: true,
+          booking_status: 'open',
+        })
+        .select('id')
+        .single();
+      if (error || !created) return bad(`No se pudo guardar la propuesta: ${error?.message || 'sin id'}`);
+
+      if (extraPlayers.length > 0) {
+        const { error: playersError } = await supabase
+          .from('suggestion_responses')
+          .insert(extraPlayers.map((n) => ({ suggestion_id: created.id, responder_name: n })));
+        if (playersError) {
+          // No dejamos una propuesta a medias
+          await supabase.from('suggestions').delete().eq('id', created.id);
+          return bad(`No se pudieron sumar los jugadores: ${playersError.message}`);
+        }
+      }
       return NextResponse.json({ ok: true });
     }
 
