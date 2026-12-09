@@ -54,6 +54,47 @@ function norm(v: string) {
   return (v || '').trim().toLowerCase();
 }
 
+// Normaliza para comparar nombres: sin acentos, sin puntos, espacios simples
+function fold(v: string) {
+  return (v || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\./g, ' ')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+function firstWord(v: string) {
+  return fold(v).split(' ')[0] || '';
+}
+
+type NameCheck =
+  | { kind: 'exact'; name: string } // mismo nombre que uno del ranking (mayúsculas aparte)
+  | { kind: 'similar'; candidates: string[] } // se parece: hay que preguntar
+  | { kind: 'new' }; // no se parece a nadie
+
+function checkName(typed: string, rankingNames: string[]): NameCheck {
+  const exact = rankingNames.find((n) => norm(n) === norm(typed));
+  if (exact) return { kind: 'exact', name: exact };
+  const f = fold(typed);
+  const fw = firstWord(typed);
+  const candidates = rankingNames.filter((n) => fold(n) === f || (!!fw && firstWord(n) === fw));
+  return candidates.length > 0 ? { kind: 'similar', candidates } : { kind: 'new' };
+}
+
+// "Es otra persona" no alcanza si el nombre es igual (salvo acentos) o es solo el mismo primer nombre
+function isTooAmbiguous(typed: string, candidates: string[]) {
+  const f = fold(typed);
+  const single = !f.includes(' ');
+  return candidates.some((c) => fold(c) === f || (single && firstWord(c) === f));
+}
+
+function firstWordCap(v: string) {
+  const w = v.trim().split(/\s+/)[0] || '';
+  return w.charAt(0).toUpperCase() + w.slice(1);
+}
+
 function hhmm(t: string | null) {
   return (t || '').slice(0, 5);
 }
@@ -102,6 +143,11 @@ export default function SugerenciasTab({
   const [saving, setSaving] = useState(false);
   const [addingFor, setAddingFor] = useState<number | null>(null);
   const [addName, setAddName] = useState('');
+  const [nameQuestion, setNameQuestion] = useState<{
+    typed: string;
+    candidates: string[];
+    resolve: (name: string | null) => void;
+  } | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [nameById, setNameById] = useState<Record<number, string>>({});
 
@@ -144,6 +190,39 @@ export default function SugerenciasTab({
     return me || (nameById[id] || '').trim();
   }
 
+  function askWhichPlayer(typed: string, candidates: string[]) {
+    return new Promise<string | null>((resolve) => {
+      setNameQuestion({ typed, candidates, resolve });
+    });
+  }
+
+  function answerNameQuestion(name: string | null) {
+    nameQuestion?.resolve(name);
+    setNameQuestion(null);
+  }
+
+  // Devuelve el nombre a usar (el del ranking si es la misma persona) o null si hay que corregirlo
+  async function resolvePlayerName(typed: string): Promise<string | null> {
+    const t = typed.trim();
+    if (!t) return null;
+    const check = checkName(t, playerNames);
+    if (check.kind === 'exact') return check.name;
+    if (check.kind === 'new') return t;
+
+    const answer = await askWhichPlayer(t, check.candidates);
+    if (answer === null) return null; // canceló
+    if (answer !== '__other__') return answer;
+
+    if (isTooAmbiguous(t, check.candidates)) {
+      alert(
+        `Ya hay ${check.candidates.join(', ')} en el ranking. ` +
+          `Escribí nombre y apellido o inicial para diferenciarlo (ej: ${firstWordCap(t)} M).`
+      );
+      return null;
+    }
+    return t;
+  }
+
   async function run(id: number | null, action: any) {
     setBusyId(id);
     const res = await adminAction(action);
@@ -153,15 +232,17 @@ export default function SugerenciasTab({
   }
 
   async function createProposal() {
-    const name = me || author.trim();
-    if (!name) return alert('Elegí tu jugador en Ranking o escribí tu nombre.');
+    if (!me && !author.trim()) return alert('Elegí tu jugador en Ranking o escribí tu nombre.');
+    const name = me || (await resolvePlayerName(author));
+    if (!name) return;
     if (!date || !time) return alert('Elegí día y hora.');
     if (isPast(date, time)) return alert('Ese horario ya pasó.');
 
     const players: string[] = [];
     for (const raw of showCompanions ? companions : []) {
-      const n = raw.trim();
-      if (!n) continue;
+      if (!raw.trim()) continue;
+      const n = await resolvePlayerName(raw);
+      if (!n) return;
       if (norm(n) === norm(name)) return alert(`${n} ya cuenta como jugador 1 (sos vos).`);
       if (players.some((p) => norm(p) === norm(n))) return alert(`${n} está repetido.`);
       players.push(n);
@@ -189,7 +270,8 @@ export default function SugerenciasTab({
   }
 
   async function addPlayer(s: Suggestion) {
-    const name = addName.trim();
+    if (!addName.trim()) return;
+    const name = await resolvePlayerName(addName);
     if (!name) return;
     if (playersOf(s).some((p) => norm(p) === norm(name))) return alert(`${name} ya está en el turno.`);
     const ok = await run(s.id, { action: 'joinSuggestion', suggestionId: s.id, name });
@@ -205,8 +287,9 @@ export default function SugerenciasTab({
   }
 
   async function join(s: Suggestion) {
-    const name = nameFor(s.id);
-    if (!name) return alert('Elegí tu jugador en Ranking o escribí tu nombre para sumarte.');
+    if (!nameFor(s.id)) return alert('Elegí tu jugador en Ranking o escribí tu nombre para sumarte.');
+    const name = me || (await resolvePlayerName(nameFor(s.id)));
+    if (!name) return;
     const ok = await run(s.id, { action: 'joinSuggestion', suggestionId: s.id, name });
     if (ok) setNameById((prev) => ({ ...prev, [s.id]: '' }));
   }
@@ -558,6 +641,42 @@ export default function SugerenciasTab({
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
+      {nameQuestion && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.5)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            zIndex: 1000,
+          }}
+        >
+          <div style={{ ...card, maxWidth: 360, width: '100%', display: 'grid', gap: 10 }}>
+            <div style={{ fontWeight: 800, fontSize: 16 }}>¿«{nameQuestion.typed}» es alguien del ranking?</div>
+            <div style={{ fontSize: 13, color: '#64748b' }}>
+              Si es otra persona, tiene que tener un nombre distinto para que sus partidos no se le sumen a otro.
+            </div>
+            {nameQuestion.candidates.map((c) => (
+              <button key={c} onClick={() => answerNameQuestion(c)} style={btnPrimary}>
+                Sí, es {c}
+              </button>
+            ))}
+            <button onClick={() => answerNameQuestion('__other__')} style={btnSecondary}>
+              Es otra persona
+            </button>
+            <button
+              onClick={() => answerNameQuestion(null)}
+              style={{ ...btnSecondary, border: 'none', color: '#64748b' }}
+            >
+              Cancelar
+            </button>
+          </div>
+        </div>
+      )}
+
       <datalist id="padel-player-names">
         {playerNames.map((n) => (
           <option key={n} value={n} />
