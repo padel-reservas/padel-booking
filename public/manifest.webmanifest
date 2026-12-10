@@ -1,0 +1,11 @@
+{
+  "name": "Greenwich Padel",
+  "short_name": "Greenwich Padel",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme_color": "#111827",
+  "icons": [
+    { "src": "/apple-icon.png", "sizes": "1024x1024", "type": "image/png" },
+    { "src": "/icon.png", "sizes": "1024x1024", "type": "image/png" }
+  ]
+}

@@ -1,5 +1,14 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
+import {
+  foldName,
+  formatWhenEs,
+  getVapidKeys,
+  joinNamesEs,
+  notifyAdmins,
+  notifyEndpoint,
+  notifyPlayers,
+} from '../../lib/push';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
@@ -154,6 +163,44 @@ async function createSlotForSuggestion(
   }
 
   return NextResponse.json({ ok: true, slotId: createdSlot.id });
+}
+
+// Aviso al admin: una propuesta llegó a 4 jugadores y está lista para sacar el turno
+async function notifyAdminProposalFull(suggestionId: number) {
+  const { data: sug } = await supabase
+    .from('suggestions')
+    .select('id, author_name, suggested_date, suggested_time')
+    .eq('id', suggestionId)
+    .maybeSingle();
+  if (!sug) return;
+  const { data: responses } = await supabase
+    .from('suggestion_responses')
+    .select('responder_name, created_at')
+    .eq('suggestion_id', suggestionId)
+    .order('created_at', { ascending: true });
+  const names = [sug.author_name, ...(responses || []).map((r) => r.responder_name)];
+  const date = cleanDate(sug.suggested_date);
+  const time = cleanTime(sug.suggested_time);
+  await notifyAdmins(supabase, {
+    title: '🟢 Turno listo para sacar',
+    body: `${date && time ? formatWhenEs(date, time) : ''} — ${names.join(', ')}`,
+    url: '/?admin=1&tab=sugerencias',
+    tag: `sug-full-${suggestionId}`,
+  });
+}
+
+// Aviso a los jugadores: el admin sacó el turno
+async function notifyPlayersBooked(names: string[], date: string, time: string, suggestionId: number) {
+  const when = formatWhenEs(date, time);
+  await notifyPlayers(supabase, names, (me) => {
+    const others = names.filter((n) => foldName(n) !== foldName(me));
+    return {
+      title: '✅ Turno confirmado',
+      body: others.length > 0 ? `${when} con ${joinNamesEs(others)}` : when,
+      url: '/?tab=turnos',
+      tag: `sug-booked-${suggestionId}`,
+    };
+  });
 }
 
 // ===== Cuadro eliminación simple =====
@@ -564,6 +611,92 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, mode: 'tournament-result-saved' });
     }
 
+    // ===== Avisos (notificaciones push) =====
+
+    if (action === 'pushConfig') {
+      const { publicKey } = await getVapidKeys(supabase);
+      return NextResponse.json({ ok: true, publicKey });
+    }
+
+    if (action === 'pushSubscribe') {
+      const sub = body.subscription || {};
+      const endpoint = String(sub.endpoint || '');
+      const p256dh = String(sub.keys?.p256dh || '');
+      const auth = String(sub.keys?.auth || '');
+      if (!endpoint.startsWith('https://') || !p256dh || !auth) return bad('Suscripción inválida.');
+
+      const role = body.role === 'admin' ? 'admin' : 'player';
+      const patch: Record<string, unknown> = {
+        endpoint,
+        p256dh,
+        auth,
+        user_agent: String(req.headers.get('user-agent') || '').slice(0, 300),
+        updated_at: new Date().toISOString(),
+      };
+      if (role === 'admin') {
+        if (!pin || pin !== adminPin) return bad('PIN inválido', 401);
+        patch.is_admin = true;
+      } else {
+        const playerName = cleanName(body.playerName);
+        if (!playerName) return bad('Elegí tu jugador en Ranking primero.');
+        patch.player_name = playerName;
+      }
+
+      const { error } = await supabase.from('push_subscriptions').upsert(patch, { onConflict: 'endpoint' });
+      if (error) return bad(`No se pudo activar: ${error.message}`);
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'pushUnsubscribe') {
+      const endpoint = String(body.endpoint || '');
+      if (!endpoint) return bad('Falta el dispositivo.');
+      const { data: row } = await supabase
+        .from('push_subscriptions')
+        .select('id, player_name, is_admin')
+        .eq('endpoint', endpoint)
+        .maybeSingle();
+      if (!row) return NextResponse.json({ ok: true });
+
+      const nextPlayer = body.role === 'player' ? null : row.player_name;
+      const nextAdmin = body.role === 'admin' ? false : row.is_admin;
+      const { error } = !nextPlayer && !nextAdmin
+        ? await supabase.from('push_subscriptions').delete().eq('id', row.id)
+        : await supabase.from('push_subscriptions').update({ player_name: nextPlayer, is_admin: nextAdmin }).eq('id', row.id);
+      if (error) return bad(`No se pudo desactivar: ${error.message}`);
+      return NextResponse.json({ ok: true });
+    }
+
+    if (action === 'pushStatus') {
+      const endpoint = String(body.endpoint || '');
+      const { data: row } = endpoint
+        ? await supabase.from('push_subscriptions').select('player_name, is_admin').eq('endpoint', endpoint).maybeSingle()
+        : { data: null };
+      return NextResponse.json({ ok: true, playerName: row?.player_name || null, isAdmin: !!row?.is_admin });
+    }
+
+    if (action === 'pushSubscribedNames') {
+      const { data, error } = await supabase
+        .from('push_subscriptions')
+        .select('player_name')
+        .not('player_name', 'is', null);
+      if (error) return bad(error.message);
+      const names = Array.from(new Set((data || []).map((r) => String(r.player_name))));
+      return NextResponse.json({ ok: true, names });
+    }
+
+    if (action === 'pushTest') {
+      const endpoint = String(body.endpoint || '');
+      if (!endpoint) return bad('Falta el dispositivo.');
+      const { sent } = await notifyEndpoint(supabase, endpoint, {
+        title: '🎾 Greenwich Padel',
+        body: 'Los avisos funcionan en este teléfono.',
+        url: '/',
+        tag: 'test',
+      });
+      if (!sent) return bad('No se pudo mandar el aviso de prueba. Probá desactivar y activar de nuevo.');
+      return NextResponse.json({ ok: true });
+    }
+
     // ===== Turnos y sugerencias (públicas, con validación) =====
 
     if (action === 'joinSlot') {
@@ -689,6 +822,7 @@ export async function POST(req: Request) {
           return bad(`No se pudieron sumar los jugadores: ${playersError.message}`);
         }
       }
+      if (1 + extraPlayers.length >= MAX_PLAYERS) await notifyAdminProposalFull(created.id);
       return NextResponse.json({ ok: true });
     }
 
@@ -765,6 +899,7 @@ export async function POST(req: Request) {
       if (!suggestionId || !name) return bad('Elegí tu jugador en Ranking o escribí tu nombre.');
 
       if (action === 'joinSuggestion') {
+        let completesProposal = false;
         const { data: sug } = await supabase
           .from('suggestions')
           .select('id, status, author_name, is_booking_request, booking_status')
@@ -780,6 +915,7 @@ export async function POST(req: Request) {
             .select('id', { count: 'exact', head: true })
             .eq('suggestion_id', suggestionId);
           if (1 + (count || 0) >= MAX_PLAYERS) return bad('Ya están los 4 jugadores.');
+          completesProposal = 1 + (count || 0) + 1 === MAX_PLAYERS;
         }
 
         const { error } = await supabase
@@ -791,6 +927,8 @@ export async function POST(req: Request) {
             ? 'Ese nombre ya se sumó a esta sugerencia.'
             : `No se pudo sumar: ${error.message}`);
         }
+        // Si el que completa es el admin, no hace falta avisarle
+        if (completesProposal && !(pin && pin === adminPin)) await notifyAdminProposalFull(suggestionId);
       } else {
         const { error } = await supabase
           .from('suggestion_responses')
@@ -1232,10 +1370,11 @@ export async function POST(req: Request) {
         .order('created_at', { ascending: true });
       if (responsesError) return bad(`No se pudieron leer los jugadores sumados: ${responsesError.message}`);
 
-      return await createSlotForSuggestion(
+      const bookedNames = [sug.author_name, ...(responses || []).map((r) => r.responder_name)];
+      const result = await createSlotForSuggestion(
         slotDate,
         slotTime,
-        [sug.author_name, ...(responses || []).map((r) => r.responder_name)],
+        bookedNames,
         suggestionId,
         {
           booking_status: 'booked',
@@ -1244,6 +1383,8 @@ export async function POST(req: Request) {
           admin_responded_at: new Date().toISOString(),
         }
       );
+      if (result.ok) await notifyPlayersBooked(bookedNames, slotDate, slotTime, suggestionId);
+      return result;
     }
 
     if (action === 'createSlotFromAlternative') {

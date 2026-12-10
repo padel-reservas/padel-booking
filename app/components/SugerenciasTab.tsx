@@ -13,6 +13,7 @@ type Props = {
   myPlayerName: string;
   playerNames: string[];
   adminUnlocked: boolean;
+  notifiedNames?: string[];
   adminAction: (action: any) => Promise<ActionResult>;
   loadData: () => Promise<void>;
 };
@@ -131,6 +132,7 @@ export default function SugerenciasTab({
   myPlayerName,
   playerNames,
   adminUnlocked,
+  notifiedNames = [],
   adminAction,
   loadData,
 }: Props) {
@@ -157,6 +159,9 @@ export default function SugerenciasTab({
   const [editNote, setEditNote] = useState('');
 
   const me = myPlayerName.trim();
+  const notified = useMemo(() => new Set(notifiedNames.map(fold)), [notifiedNames]);
+  // El admin ve 🔔 al lado de quien recibe avisos (al resto hay que avisarle por WhatsApp)
+  const bell = (name: string) => (adminUnlocked && notified.has(fold(name)) ? ' 🔔' : '');
 
   const open = useMemo(() => suggestions.filter((s) => s.status === 'open'), [suggestions]);
 
@@ -424,7 +429,7 @@ export default function SugerenciasTab({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                <span>{players[i] || 'Lugar libre'}</span>
+                <span>{players[i] ? `${players[i]}${bell(players[i])}` : 'Lugar libre'}</span>
                 {canEdit && i > 0 && players[i] && !past && (
                   <button
                     onClick={() => removePlayer(s, players[i])}
