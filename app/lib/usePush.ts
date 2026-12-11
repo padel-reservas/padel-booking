@@ -174,9 +174,9 @@ export function usePush() {
   return { support, endpoint, status, busy, enable, disable, test, setNewProposals, refresh };
 }
 
-export async function fetchSubscribedNames(): Promise<string[]> {
+export async function fetchSubscribedNames(pin: string): Promise<string[]> {
   try {
-    const data = await api({ action: 'pushSubscribedNames' });
+    const data = await api({ action: 'pushSubscribedNames', pin });
     return Array.isArray(data.names) ? data.names : [];
   } catch {
     return [];

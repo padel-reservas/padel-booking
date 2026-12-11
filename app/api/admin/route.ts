@@ -753,6 +753,8 @@ export async function POST(req: Request) {
     }
 
     if (action === 'pushSubscribedNames') {
+      // Solo el admin: es la lista de quién tiene avisos
+      if (!pin || pin !== adminPin) return bad('PIN inválido', 401);
       const { data, error } = await supabase
         .from('push_subscriptions')
         .select('player_name')

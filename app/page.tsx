@@ -467,8 +467,8 @@ export default function Page() {
   // Quién tiene avisos activados (para la 🔔 que ve el admin en Sugerencias)
   useEffect(() => {
     const adminPanelOpen = activeTab === 'turnos' && showAdmin;
-    if (adminUnlocked && (activeTab === 'sugerencias' || adminPanelOpen)) fetchSubscribedNames().then(setNotifiedNames);
-  }, [adminUnlocked, activeTab, suggestions, showAdmin]);
+    if (adminUnlocked && (activeTab === 'sugerencias' || adminPanelOpen)) fetchSubscribedNames(pin).then(setNotifiedNames);
+  }, [adminUnlocked, activeTab, suggestions, showAdmin, pin]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem('myPlayerName');
@@ -2465,13 +2465,15 @@ export default function Page() {
 
               <AvisosAdmin push={push} pin={pin} />
 
-              <AvisosLista
-                subscribedNames={notifiedNames}
-                activePlayers={officialRanking.all
-                  .filter((p) => p.days_since_last != null && p.days_since_last <= 60)
-                  .sort((a, b) => b.matches_window - a.matches_window || a.name.localeCompare(b.name))
-                  .map((p) => ({ name: p.name, matchesWindow: p.matches_window }))}
-              />
+              {adminUnlocked && (
+                <AvisosLista
+                  subscribedNames={notifiedNames}
+                  activePlayers={officialRanking.all
+                    .filter((p) => p.days_since_last != null && p.days_since_last <= 60)
+                    .sort((a, b) => b.matches_window - a.matches_window || a.name.localeCompare(b.name))
+                    .map((p) => ({ name: p.name, matchesWindow: p.matches_window }))}
+                />
+              )}
             </>
           )}
         </div>
