@@ -1012,7 +1012,8 @@ export async function POST(req: Request) {
         }
         // Si el que completa es el admin, no hace falta avisarle
         if (completesProposal && !(pin && pin === adminPin)) await notifyAdminProposalFull(suggestionId);
-        if (leavesOneMissing) await notifyProposalOpen(suggestionId, 'missingOne');
+        // Si suma el admin (PIN puesto) no avisamos: suele estar corrigiendo un nombre, no buscando gente
+        if (leavesOneMissing && !(pin && pin === adminPin)) await notifyProposalOpen(suggestionId, 'missingOne');
       } else {
         const { error } = await supabase
           .from('suggestion_responses')
