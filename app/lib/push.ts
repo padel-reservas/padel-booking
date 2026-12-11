@@ -12,6 +12,7 @@ type SubRow = {
   auth: string;
   player_name: string | null;
   is_admin: boolean;
+  notify_new_proposals: boolean;
 };
 
 let vapidCache: { publicKey: string; privateKey: string } | null = null;
@@ -89,7 +90,7 @@ async function sendTo(supabase: SupabaseClient, rows: SubRow[], makePayload: (ro
 async function allSubscriptions(supabase: SupabaseClient) {
   const { data, error } = await supabase
     .from('push_subscriptions')
-    .select('id, endpoint, p256dh, auth, player_name, is_admin');
+    .select('id, endpoint, p256dh, auth, player_name, is_admin, notify_new_proposals');
   if (error) throw new Error(error.message);
   return (data || []) as SubRow[];
 }
@@ -118,6 +119,29 @@ export async function notifyPlayers(
     return await sendTo(supabase, rows, (row) => makePayload(row.player_name || ''));
   } catch (err) {
     console.error('notifyPlayers', err);
+    return { sent: 0 };
+  }
+}
+
+// Avisos a jugadores en general (no a una lista fija): excluye a quienes ya están en el turno.
+// onlyOptIn=true: solo a quien activó "avisarme de nuevas propuestas".
+export async function notifyPlayersExcept(
+  supabase: SupabaseClient,
+  exclude: string[],
+  opts: { onlyOptIn: boolean },
+  payload: PushPayload
+) {
+  try {
+    const skip = new Set(exclude.map(foldName));
+    const rows = (await allSubscriptions(supabase)).filter(
+      (r) =>
+        r.player_name &&
+        !skip.has(foldName(r.player_name)) &&
+        (!opts.onlyOptIn || r.notify_new_proposals)
+    );
+    return await sendTo(supabase, rows, () => payload);
+  } catch (err) {
+    console.error('notifyPlayersExcept', err);
     return { sent: 0 };
   }
 }

@@ -9,7 +9,7 @@ export type PushSupport =
   | 'denied' // el usuario bloqueó los avisos
   | 'unsupported';
 
-type DeviceStatus = { playerName: string | null; isAdmin: boolean };
+type DeviceStatus = { playerName: string | null; isAdmin: boolean; newProposals: boolean };
 
 async function api(payload: Record<string, unknown>) {
   const res = await fetch('/api/admin', {
@@ -55,7 +55,7 @@ function getRegistration() {
 export function usePush() {
   const [support, setSupport] = useState<PushSupport>('checking');
   const [endpoint, setEndpoint] = useState<string | null>(null);
-  const [status, setStatus] = useState<DeviceStatus>({ playerName: null, isAdmin: false });
+  const [status, setStatus] = useState<DeviceStatus>({ playerName: null, isAdmin: false, newProposals: false });
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
@@ -74,12 +74,12 @@ export function usePush() {
       const sub = await reg.pushManager.getSubscription();
       if (!sub || Notification.permission !== 'granted') {
         setEndpoint(null);
-        setStatus({ playerName: null, isAdmin: false });
+        setStatus({ playerName: null, isAdmin: false, newProposals: false });
         return;
       }
       setEndpoint(sub.endpoint);
       const data = await api({ action: 'pushStatus', endpoint: sub.endpoint });
-      setStatus({ playerName: data.playerName || null, isAdmin: !!data.isAdmin });
+      setStatus({ playerName: data.playerName || null, isAdmin: !!data.isAdmin, newProposals: !!data.newProposals });
     } catch {
       // Si falla la consulta, lo dejamos como desactivado
     }
@@ -143,6 +143,22 @@ export function usePush() {
     [endpoint, refresh]
   );
 
+  const setNewProposals = useCallback(
+    async (value: boolean) => {
+      if (!endpoint) return;
+      setBusy(true);
+      try {
+        await api({ action: 'pushSetPrefs', endpoint, newProposals: value });
+        setStatus((prev) => ({ ...prev, newProposals: value }));
+      } catch (err) {
+        alert(err instanceof Error ? err.message : 'No se pudo guardar.');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [endpoint]
+  );
+
   const test = useCallback(async () => {
     if (!endpoint) return;
     setBusy(true);
@@ -155,7 +171,7 @@ export function usePush() {
     }
   }, [endpoint]);
 
-  return { support, endpoint, status, busy, enable, disable, test, refresh };
+  return { support, endpoint, status, busy, enable, disable, test, setNewProposals, refresh };
 }
 
 export async function fetchSubscribedNames(): Promise<string[]> {

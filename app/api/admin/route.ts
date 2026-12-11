@@ -8,6 +8,7 @@ import {
   notifyAdmins,
   notifyEndpoint,
   notifyPlayers,
+  notifyPlayersExcept,
 } from '../../lib/push';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -195,6 +196,49 @@ async function notifyAdminProposalFullUnsafe(suggestionId: number) {
     url: '/?admin=1&tab=sugerencias',
     tag: `sug-full-${suggestionId}`,
   });
+}
+
+// Aviso a jugadores cuando una propuesta sigue abierta:
+//  - 'new': propuesta nueva con lugares libres -> solo a quien activó "nuevas propuestas"
+//  - 'missingOne': falta 1 jugador -> a todos los que tienen avisos de jugador
+// Nunca hace fallar la acción principal.
+async function notifyProposalOpen(suggestionId: number, kind: 'new' | 'missingOne') {
+  try {
+    const { data: sug } = await supabase
+      .from('suggestions')
+      .select('id, author_name, suggested_date, suggested_time, status')
+      .eq('id', suggestionId)
+      .maybeSingle();
+    if (!sug || sug.status !== 'open') return;
+    const { data: responses } = await supabase
+      .from('suggestion_responses')
+      .select('responder_name')
+      .eq('suggestion_id', suggestionId);
+    const names = [sug.author_name, ...(responses || []).map((r) => r.responder_name)];
+    const missing = MAX_PLAYERS - names.length;
+    const date = cleanDate(sug.suggested_date);
+    const time = cleanTime(sug.suggested_time);
+    if (missing <= 0 || !date || !time) return;
+    const when = formatWhenEs(date, time);
+
+    if (kind === 'new') {
+      await notifyPlayersExcept(supabase, names, { onlyOptIn: true }, {
+        title: '🎾 Nueva propuesta de turno',
+        body: `${sug.author_name} propone ${when}. ${missing === 1 ? 'Falta 1 jugador' : `Faltan ${missing} jugadores`}.`,
+        url: '/?tab=sugerencias',
+        tag: `sug-open-${suggestionId}`,
+      });
+    } else {
+      await notifyPlayersExcept(supabase, names, { onlyOptIn: false }, {
+        title: '🎾 Falta 1 jugador',
+        body: `${when} — ya están ${joinNamesEs(names)}. ¡Sumate!`,
+        url: '/?tab=sugerencias',
+        tag: `sug-open-${suggestionId}`,
+      });
+    }
+  } catch (err) {
+    console.error('notifyProposalOpen', err);
+  }
 }
 
 // Aviso a los jugadores: el admin sacó el turno
@@ -677,9 +721,35 @@ export async function POST(req: Request) {
     if (action === 'pushStatus') {
       const endpoint = String(body.endpoint || '');
       const { data: row } = endpoint
-        ? await supabase.from('push_subscriptions').select('player_name, is_admin').eq('endpoint', endpoint).maybeSingle()
+        ? await supabase
+            .from('push_subscriptions')
+            .select('player_name, is_admin, notify_new_proposals')
+            .eq('endpoint', endpoint)
+            .maybeSingle()
         : { data: null };
-      return NextResponse.json({ ok: true, playerName: row?.player_name || null, isAdmin: !!row?.is_admin });
+      return NextResponse.json({
+        ok: true,
+        playerName: row?.player_name || null,
+        isAdmin: !!row?.is_admin,
+        newProposals: !!row?.notify_new_proposals,
+      });
+    }
+
+    if (action === 'pushSetPrefs') {
+      const endpoint = String(body.endpoint || '');
+      if (!endpoint) return bad('Falta el dispositivo.');
+      const { data: row } = await supabase
+        .from('push_subscriptions')
+        .select('id, player_name')
+        .eq('endpoint', endpoint)
+        .maybeSingle();
+      if (!row?.player_name) return bad('Primero activá los avisos de jugador.');
+      const { error } = await supabase
+        .from('push_subscriptions')
+        .update({ notify_new_proposals: !!body.newProposals })
+        .eq('id', row.id);
+      if (error) return bad(`No se pudo guardar: ${error.message}`);
+      return NextResponse.json({ ok: true });
     }
 
     if (action === 'pushSubscribedNames') {
@@ -830,7 +900,10 @@ export async function POST(req: Request) {
           return bad(`No se pudieron sumar los jugadores: ${playersError.message}`);
         }
       }
-      if (1 + extraPlayers.length >= MAX_PLAYERS) await notifyAdminProposalFull(created.id);
+      const totalAtCreate = 1 + extraPlayers.length;
+      if (totalAtCreate >= MAX_PLAYERS) await notifyAdminProposalFull(created.id);
+      else if (totalAtCreate === MAX_PLAYERS - 1) await notifyProposalOpen(created.id, 'missingOne');
+      else await notifyProposalOpen(created.id, 'new');
       return NextResponse.json({ ok: true });
     }
 
@@ -908,6 +981,7 @@ export async function POST(req: Request) {
 
       if (action === 'joinSuggestion') {
         let completesProposal = false;
+        let leavesOneMissing = false;
         const { data: sug } = await supabase
           .from('suggestions')
           .select('id, status, author_name, is_booking_request, booking_status')
@@ -924,6 +998,7 @@ export async function POST(req: Request) {
             .eq('suggestion_id', suggestionId);
           if (1 + (count || 0) >= MAX_PLAYERS) return bad('Ya están los 4 jugadores.');
           completesProposal = 1 + (count || 0) + 1 === MAX_PLAYERS;
+          leavesOneMissing = 1 + (count || 0) + 1 === MAX_PLAYERS - 1;
         }
 
         const { error } = await supabase
@@ -937,6 +1012,7 @@ export async function POST(req: Request) {
         }
         // Si el que completa es el admin, no hace falta avisarle
         if (completesProposal && !(pin && pin === adminPin)) await notifyAdminProposalFull(suggestionId);
+        if (leavesOneMissing) await notifyProposalOpen(suggestionId, 'missingOne');
       } else {
         const { error } = await supabase
           .from('suggestion_responses')

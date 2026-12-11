@@ -79,14 +79,26 @@ export function AvisosJugador({
   let content: React.ReactNode;
   if (on) {
     content = (
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-        <span style={{ fontWeight: 700 }}>🔔 Avisos activados para {status.playerName}</span>
-        <button onClick={push.test} disabled={busy} style={btnLink}>
-          Probar
-        </button>
-        <button onClick={() => push.disable('player')} disabled={busy} style={{ ...btnLink, color: '#64748b' }}>
-          Desactivar
-        </button>
+      <div>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ fontWeight: 700 }}>🔔 Avisos activados para {status.playerName}</span>
+          <button onClick={push.test} disabled={busy} style={btnLink}>
+            Probar
+          </button>
+          <button onClick={() => push.disable('player')} disabled={busy} style={{ ...btnLink, color: '#64748b' }}>
+            Desactivar
+          </button>
+        </div>
+        <div style={{ marginTop: 6, fontSize: 13 }}>Te avisamos cuando se confirma tu turno y cuando a un turno le falta 1 jugador.</div>
+        <label style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 8, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={status.newProposals}
+            disabled={busy}
+            onChange={(e) => push.setNewProposals(e.target.checked)}
+          />
+          Avisarme también cuando alguien proponga un turno nuevo
+        </label>
       </div>
     );
   } else if (support === 'needs-install') {
