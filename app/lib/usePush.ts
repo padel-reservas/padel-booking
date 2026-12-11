@@ -52,14 +52,13 @@ function getRegistration() {
   return registrationPromise;
 }
 
-export function usePush(active: boolean) {
+export function usePush() {
   const [support, setSupport] = useState<PushSupport>('checking');
   const [endpoint, setEndpoint] = useState<string | null>(null);
   const [status, setStatus] = useState<DeviceStatus>({ playerName: null, isAdmin: false });
   const [busy, setBusy] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!active) return;
     const hasApis = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
     if (!hasApis) {
       setSupport(isIOS() && !isStandalone() ? 'needs-install' : 'unsupported');
@@ -84,7 +83,7 @@ export function usePush(active: boolean) {
     } catch {
       // Si falla la consulta, lo dejamos como desactivado
     }
-  }, [active]);
+  }, []);
 
   useEffect(() => {
     refresh();
@@ -92,7 +91,7 @@ export function usePush(active: boolean) {
 
   // Pide permiso (tiene que ser desde un toque del usuario) y registra este teléfono
   const enable = useCallback(
-    async (opts: { role: 'admin'; pin: string }) => {
+    async (opts: { role: 'player'; playerName: string } | { role: 'admin'; pin: string }) => {
       setBusy(true);
       try {
         const permission = await Notification.requestPermission();
@@ -113,7 +112,8 @@ export function usePush(active: boolean) {
           action: 'pushSubscribe',
           subscription: sub.toJSON(),
           role: opts.role,
-          pin: opts.pin,
+          playerName: opts.role === 'player' ? opts.playerName : undefined,
+          pin: opts.role === 'admin' ? opts.pin : undefined,
         });
         await refresh();
         return true;
@@ -128,7 +128,7 @@ export function usePush(active: boolean) {
   );
 
   const disable = useCallback(
-    async (role: 'admin') => {
+    async (role: 'player' | 'admin') => {
       if (!endpoint) return;
       setBusy(true);
       try {
@@ -156,4 +156,13 @@ export function usePush(active: boolean) {
   }, [endpoint]);
 
   return { support, endpoint, status, busy, enable, disable, test, refresh };
+}
+
+export async function fetchSubscribedNames(): Promise<string[]> {
+  try {
+    const data = await api({ action: 'pushSubscribedNames' });
+    return Array.isArray(data.names) ? data.names : [];
+  } catch {
+    return [];
+  }
 }

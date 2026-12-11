@@ -1,10 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import {
+  foldName,
   formatWhenEs,
   getVapidKeys,
+  joinNamesEs,
   notifyAdmins,
   notifyEndpoint,
+  notifyPlayers,
 } from '../../lib/push';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -191,6 +194,20 @@ async function notifyAdminProposalFullUnsafe(suggestionId: number) {
     body: `${date && time ? formatWhenEs(date, time) : ''} — ${names.join(', ')}`,
     url: '/?admin=1&tab=sugerencias',
     tag: `sug-full-${suggestionId}`,
+  });
+}
+
+// Aviso a los jugadores: el admin sacó el turno
+async function notifyPlayersBooked(names: string[], date: string, time: string, suggestionId: number) {
+  const when = formatWhenEs(date, time);
+  await notifyPlayers(supabase, names, (me) => {
+    const others = names.filter((n) => foldName(n) !== foldName(me));
+    return {
+      title: '✅ Turno confirmado',
+      body: others.length > 0 ? `${when} con ${joinNamesEs(others)}` : when,
+      url: '/?tab=turnos',
+      tag: `sug-booked-${suggestionId}`,
+    };
   });
 }
 
@@ -616,7 +633,7 @@ export async function POST(req: Request) {
       const auth = String(sub.keys?.auth || '');
       if (!endpoint.startsWith('https://') || !p256dh || !auth) return bad('Suscripción inválida.');
 
-      if (body.role !== 'admin') return bad('Por ahora los avisos son solo para el admin.');
+      const role = body.role === 'admin' ? 'admin' : 'player';
       const patch: Record<string, unknown> = {
         endpoint,
         p256dh,
@@ -624,8 +641,14 @@ export async function POST(req: Request) {
         user_agent: String(req.headers.get('user-agent') || '').slice(0, 300),
         updated_at: new Date().toISOString(),
       };
-      if (!pin || pin !== adminPin) return bad('PIN inválido', 401);
-      patch.is_admin = true;
+      if (role === 'admin') {
+        if (!pin || pin !== adminPin) return bad('PIN inválido', 401);
+        patch.is_admin = true;
+      } else {
+        const playerName = cleanName(body.playerName);
+        if (!playerName) return bad('Elegí tu jugador en Ranking primero.');
+        patch.player_name = playerName;
+      }
 
       const { error } = await supabase.from('push_subscriptions').upsert(patch, { onConflict: 'endpoint' });
       if (error) return bad(`No se pudo activar: ${error.message}`);
@@ -657,6 +680,16 @@ export async function POST(req: Request) {
         ? await supabase.from('push_subscriptions').select('player_name, is_admin').eq('endpoint', endpoint).maybeSingle()
         : { data: null };
       return NextResponse.json({ ok: true, playerName: row?.player_name || null, isAdmin: !!row?.is_admin });
+    }
+
+    if (action === 'pushSubscribedNames') {
+      const { data, error } = await supabase
+        .from('push_subscriptions')
+        .select('player_name')
+        .not('player_name', 'is', null);
+      if (error) return bad(error.message);
+      const names = Array.from(new Set((data || []).map((r) => String(r.player_name))));
+      return NextResponse.json({ ok: true, names });
     }
 
     if (action === 'pushTest') {
@@ -1345,10 +1378,11 @@ export async function POST(req: Request) {
         .order('created_at', { ascending: true });
       if (responsesError) return bad(`No se pudieron leer los jugadores sumados: ${responsesError.message}`);
 
-      return await createSlotForSuggestion(
+      const bookedNames = [sug.author_name, ...(responses || []).map((r) => r.responder_name)];
+      const result = await createSlotForSuggestion(
         slotDate,
         slotTime,
-        [sug.author_name, ...(responses || []).map((r) => r.responder_name)],
+        bookedNames,
         suggestionId,
         {
           booking_status: 'booked',
@@ -1357,6 +1391,8 @@ export async function POST(req: Request) {
           admin_responded_at: new Date().toISOString(),
         }
       );
+      if (result.ok) await notifyPlayersBooked(bookedNames, slotDate, slotTime, suggestionId);
+      return result;
     }
 
     if (action === 'createSlotFromAlternative') {

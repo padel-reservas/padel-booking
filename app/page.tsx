@@ -21,8 +21,8 @@ import { useTorneosHistorial } from './lib/torneos';
 import CopaDeLecheTab from './components/CopaDeLecheTab';
 import TorneoInteresTab from './components/TorneoInteresTab';
 import CuadroTab from './components/CuadroTab';
-import { AvisosAdmin } from './components/AvisosCard';
-import { usePush } from './lib/usePush';
+import { AvisosAdmin, AvisosJugador } from './components/AvisosCard';
+import { fetchSubscribedNames, usePush } from './lib/usePush';
 import fotoFinalistas from './foto-finalistas.jpg';
 
 
@@ -226,9 +226,6 @@ export default function Page() {
   const [showAdmin, setShowAdmin] = useState(false);
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [pin, setPin] = useState('');
-  const push = usePush(
-    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('admin') === '1'
-  );
   const [date, setDate] = useState(todayISO());
   const [time, setTime] = useState('09:00');
   const [newRankingPlayerName, setNewRankingPlayerName] = useState('');
@@ -249,6 +246,8 @@ export default function Page() {
   const [whatsAppReminderCopied, setWhatsAppReminderCopied] = useState(false);
 
   const [myPlayerName, setMyPlayerName] = useState<string>('');
+  const push = usePush();
+  const [notifiedNames, setNotifiedNames] = useState<string[]>([]);
   const [showVersionBanner, setShowVersionBanner] = useState(false);
   const [dismissedVersion, setDismissedVersion] = useState('');
 
@@ -455,6 +454,20 @@ export default function Page() {
     navigator.serviceWorker.addEventListener('message', onMessage);
     return () => navigator.serviceWorker.removeEventListener('message', onMessage);
   }, []);
+
+  // Si este teléfono tiene avisos de jugador y cambian de jugador, los pasamos al nuevo nombre
+  useEffect(() => {
+    const current = push.status.playerName;
+    const me = myPlayerName.trim();
+    if (current && me && current.trim().toLowerCase() !== me.toLowerCase()) {
+      push.enable({ role: 'player', playerName: me });
+    }
+  }, [push.status.playerName, myPlayerName]);
+
+  // Quién tiene avisos activados (para la 🔔 que ve el admin en Sugerencias)
+  useEffect(() => {
+    if (adminUnlocked && activeTab === 'sugerencias') fetchSubscribedNames().then(setNotifiedNames);
+  }, [adminUnlocked, activeTab, suggestions]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem('myPlayerName');
@@ -2164,6 +2177,8 @@ export default function Page() {
         </div>
       )}
 
+      <AvisosJugador push={push} myPlayerName={myPlayerName} variant="banner" />
+
       <div
         style={{
           background: 'white',
@@ -2489,7 +2504,12 @@ export default function Page() {
       )}
 
       {!loading && activeTab === 'sugerencias' && (
+        <AvisosJugador push={push} myPlayerName={myPlayerName} variant="compact" />
+      )}
+
+      {!loading && activeTab === 'sugerencias' && (
         <SugerenciasTab
+          notifiedNames={notifiedNames}
           suggestions={suggestions}
           responsesBySuggestionId={responsesBySuggestionId}
           myPlayerName={myPlayerName}
