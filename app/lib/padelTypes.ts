@@ -81,7 +81,7 @@ export type SlotPlayer = {
   payment_updated_at?: string | null;
   reminder_count?: number;
   last_reminder_at?: string | null;
-  last_reminder_channel?: 'whatsapp' | null;
+  last_reminder_channel?: 'whatsapp' | 'push' | null;
 
   payment_allocations?: PaymentAllocationWithPayment[];
 };
