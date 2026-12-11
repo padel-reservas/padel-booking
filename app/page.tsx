@@ -21,6 +21,8 @@ import { useTorneosHistorial } from './lib/torneos';
 import CopaDeLecheTab from './components/CopaDeLecheTab';
 import TorneoInteresTab from './components/TorneoInteresTab';
 import CuadroTab from './components/CuadroTab';
+import { AvisosAdmin } from './components/AvisosCard';
+import { usePush } from './lib/usePush';
 import fotoFinalistas from './foto-finalistas.jpg';
 
 
@@ -224,6 +226,9 @@ export default function Page() {
   const [showAdmin, setShowAdmin] = useState(false);
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [pin, setPin] = useState('');
+  const push = usePush(
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('admin') === '1'
+  );
   const [date, setDate] = useState(todayISO());
   const [time, setTime] = useState('09:00');
   const [newRankingPlayerName, setNewRankingPlayerName] = useState('');
@@ -426,6 +431,29 @@ export default function Page() {
 
   useEffect(() => {
     loadData();
+  }, []);
+
+  // Abrir una pestaña desde la URL (?tab=sugerencias) o desde un aviso tocado con la app ya abierta
+  useEffect(() => {
+    const TABS: TabKey[] = ['turnos', 'sugerencias', 'ranking', 'duelo', 'historial', 'actividad', 'torneos'];
+    const openFromUrl = (url: string) => {
+      try {
+        const tab = new URL(url, window.location.origin).searchParams.get('tab') as TabKey | null;
+        if (tab && TABS.includes(tab)) setActiveTab(tab);
+      } catch {
+        // URL inválida: no hacemos nada
+      }
+    };
+    openFromUrl(window.location.href);
+    if (!('serviceWorker' in navigator)) return;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'open-url') {
+        openFromUrl(String(event.data.url || '/'));
+        loadData();
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onMessage);
+    return () => navigator.serviceWorker.removeEventListener('message', onMessage);
   }, []);
 
   useEffect(() => {
@@ -2418,6 +2446,8 @@ export default function Page() {
                   Se agrega con el rating inicial configurado en el sistema y como provisional.
                 </div>
               </div>
+
+              <AvisosAdmin push={push} pin={pin} />
             </>
           )}
         </div>
