@@ -154,7 +154,7 @@ export function parseSetValue(v: string): number | null {
   return n;
 }
 
-export function computeWinnerTeam(form: ResultFormState): 'A' | 'B' | null {
+export function computeWinnerTeam(form: ResultFormState): 'A' | 'B' | 'D' | null {
   const sets = [
     [parseSetValue(form.set1A), parseSetValue(form.set1B)],
     [parseSetValue(form.set2A), parseSetValue(form.set2B)],
@@ -173,7 +173,7 @@ export function computeWinnerTeam(form: ResultFormState): 'A' | 'B' | null {
   if (aWins === 0 && bWins === 0) return null;
   if (aWins > bWins) return 'A';
   if (bWins > aWins) return 'B';
-  return null;
+  return 'D';
 }
 
 export function rankingPlayerIdFromSlotPlayerId(

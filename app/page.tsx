@@ -633,7 +633,8 @@ export default function Page() {
         const aInTeamA =
           m.team_a_player_1_id === playerA.id || m.team_a_player_2_id === playerA.id;
         const sideOfPlayerA: 'A' | 'B' = aInTeamA ? 'A' : 'B';
-        const winnerLabel: 'A' | 'B' = m.winner_team === sideOfPlayerA ? 'A' : 'B';
+        const winnerLabel: 'A' | 'B' | 'D' =
+          m.winner_team === 'D' ? 'D' : m.winner_team === sideOfPlayerA ? 'A' : 'B';
         return {
           ...m,
           sideOfPlayerA,
@@ -655,9 +656,11 @@ export default function Page() {
         else break;
       }
       currentStreakText =
-        latestWinner === 'A'
-          ? `${duelPlayerA} lleva ${streakCount}`
-          : `${duelPlayerB} lleva ${streakCount}`;
+        latestWinner === 'D'
+          ? 'El último partido fue empate'
+          : latestWinner === 'A'
+            ? `${duelPlayerA} lleva ${streakCount}`
+            : `${duelPlayerB} lleva ${streakCount}`;
     }
 
     return {
@@ -703,12 +706,14 @@ export default function Page() {
         const opponent1Id = inTeamA ? m.team_b_player_1_id : m.team_a_player_1_id;
         const opponent2Id = inTeamA ? m.team_b_player_2_id : m.team_a_player_2_id;
 
+        const isDraw = m.winner_team === 'D';
         const didWin =
-          (inTeamA && m.winner_team === 'A') || (!inTeamA && m.winner_team === 'B');
+          !isDraw && ((inTeamA && m.winner_team === 'A') || (!inTeamA && m.winner_team === 'B'));
 
         return {
           ...m,
           didWin,
+          isDraw,
           partnerName: playerNameById(rankingPlayers, partnerId),
           opponent1Name: playerNameById(rankingPlayers, opponent1Id),
           opponent2Name: playerNameById(rankingPlayers, opponent2Id),
@@ -764,7 +769,8 @@ export default function Page() {
           (m.team_a_player_1_id === playerB.id || m.team_a_player_2_id === playerB.id);
 
         const teamTogether: 'A' | 'B' = bothInTeamA ? 'A' : 'B';
-        const resultLabel: 'W' | 'L' = m.winner_team === teamTogether ? 'W' : 'L';
+        const resultLabel: 'W' | 'L' | 'D' =
+          m.winner_team === 'D' ? 'D' : m.winner_team === teamTogether ? 'W' : 'L';
 
         return {
           ...m,
@@ -787,9 +793,11 @@ export default function Page() {
         else break;
       }
       currentStreakText =
-        latestResult === 'W'
-          ? `Juntos llevan ${streakCount} ganados`
-          : `Juntos llevan ${streakCount} perdidos`;
+        latestResult === 'D'
+          ? 'El último partido juntos fue empate'
+          : latestResult === 'W'
+            ? `Juntos llevan ${streakCount} ganados`
+            : `Juntos llevan ${streakCount} perdidos`;
     }
 
     return {
@@ -1855,6 +1863,13 @@ export default function Page() {
     if (!winnerTeam) {
       alert('Cargá al menos un resultado válido para determinar ganador.');
       return;
+    }
+
+    if (winnerTeam === 'D') {
+      const okDraw = window.confirm(
+        'Los sets quedaron 1-1, así que se guarda como EMPATE: no suma victoria ni derrota a nadie y corta la racha. ¿Confirmás?'
+      );
+      if (!okDraw) return;
     }
 
     if (!resultForm.editingMatchId && !adminUnlocked && !resultForm.submittedByPlayerId) {

@@ -111,14 +111,14 @@ export default function ActivityTab({
                 style={{
                   padding: '6px 10px',
                   borderRadius: 999,
-                  background: m.didWin ? '#ecfdf5' : '#fef2f2',
-                  border: `1px solid ${m.didWin ? '#bbf7d0' : '#fecaca'}`,
-                  color: m.didWin ? '#166534' : '#b91c1c',
+                  background: m.isDraw ? '#fffbeb' : m.didWin ? '#ecfdf5' : '#fef2f2',
+                  border: `1px solid ${m.isDraw ? '#fde68a' : m.didWin ? '#bbf7d0' : '#fecaca'}`,
+                  color: m.isDraw ? '#92400e' : m.didWin ? '#166534' : '#b91c1c',
                   fontSize: 12,
                   fontWeight: 800,
                 }}
               >
-                {m.didWin ? 'Victoria' : 'Derrota'}
+                {m.isDraw ? 'Empate' : m.didWin ? 'Victoria' : 'Derrota'}
               </div>
             </div>
 

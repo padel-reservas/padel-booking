@@ -161,7 +161,7 @@ export default function HistoryTab({
 
             {m.winner_team && (
               <div style={{ marginTop: 6, color: '#64748b', fontSize: 14 }}>
-                Ganador: {m.winner_team === 'A' ? 'Team A' : 'Team B'}
+                {m.winner_team === 'D' ? 'Empate' : `Ganador: ${m.winner_team === 'A' ? 'Team A' : 'Team B'}`}
               </div>
             )}
 

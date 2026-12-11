@@ -96,6 +96,7 @@ function getWinnerName(match: any, p1: string, p2: string): string {
   const p1ids = getPlayerIds(p1);
   const aPlayers = [match.team_a_player_1_id, match.team_a_player_2_id];
   const aIsP1 = p1ids.some(id => aPlayers.includes(id));
+  if (match.winner_team === 'D') return 'Empate';
   if (match.winner_team === 'A') return aIsP1 ? p1 : p2;
   return aIsP1 ? p2 : p1;
 }

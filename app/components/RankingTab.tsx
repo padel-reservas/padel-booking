@@ -62,7 +62,7 @@ export default function RankingTab({
     return (
       <tr>
         <td
-          colSpan={10}
+          colSpan={11}
           style={{
             padding: '18px 12px 10px',
             borderTop: '3px dashed #cbd5e1',
@@ -196,6 +196,17 @@ export default function RankingTab({
             }}
           >
             {p.wins}
+          </td>
+
+          <td
+            style={{
+              padding: '14px 12px',
+              borderBottom: '1px solid #eef2f7',
+              color: '#92400e',
+              fontWeight: 700,
+            }}
+          >
+            {p.draws ?? 0}
           </td>
 
           <td
@@ -378,7 +389,7 @@ export default function RankingTab({
             </div>
 
             <div style={{ fontWeight: 700 }}>
-              {myRankingSummary.player.wins}G - {myRankingSummary.player.losses}P
+              {myRankingSummary.player.wins}G - {(myRankingSummary.player.draws ?? 0) > 0 ? `${myRankingSummary.player.draws}E - ` : ''}{myRankingSummary.player.losses}P
             </div>
 
             <div style={{ fontWeight: 700 }}>
@@ -590,7 +601,7 @@ export default function RankingTab({
       >
         <thead>
           <tr>
-            {['#', 'Jugador', 'Puntos', 'PJ', 'G', 'P', '%', 'Prov.', 'Racha', 'Mejor'].map(
+            {['#', 'Jugador', 'Puntos', 'PJ', 'G', 'E', 'P', '%', 'Prov.', 'Racha', 'Mejor'].map(
               (label) => (
                 <th
                   key={label}

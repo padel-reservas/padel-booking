@@ -1172,6 +1172,10 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'Falta slot_id' }, { status: 400 });
       }
 
+      if (winner_team !== 'A' && winner_team !== 'B' && winner_team !== 'D') {
+        return bad('Resultado inválido.');
+      }
+
       if (!submitted_by_player_id) {
         return NextResponse.json({ error: 'Falta submitted_by_player_id' }, { status: 400 });
       }
@@ -1230,6 +1234,9 @@ export async function POST(req: Request) {
               `${koRanking.pair1.player1_name}/${koRanking.pair1.player2_name} vs ` +
               `${koRanking.pair2.player1_name}/${koRanking.pair2.player2_name}.`
           );
+        }
+        if (winner_team === 'D') {
+          return bad('Un partido del torneo no puede terminar en empate: tiene que haber un ganador.');
         }
         koLink = { match: koMatch, swapped };
       }
@@ -1764,6 +1771,16 @@ export async function POST(req: Request) {
         submitted_by_player_id,
         submitted_at,
       } = body;
+
+      if (winner_team !== 'A' && winner_team !== 'B' && winner_team !== 'D') {
+        return bad('Resultado inválido.');
+      }
+      if (winner_team === 'D' && slot_id) {
+        const { data: slotKoCheck } = await supabase.from('slots').select('ko_match_id').eq('id', slot_id).maybeSingle();
+        if (slotKoCheck?.ko_match_id) {
+          return bad('Un partido del torneo no puede terminar en empate: tiene que haber un ganador.');
+        }
+      }
 
       const payload = {
         match_date,

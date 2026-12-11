@@ -259,14 +259,14 @@ export default function DuelTab({
                           style={{
                             padding: '6px 10px',
                             borderRadius: 999,
-                            background: m.winnerLabel === 'A' ? '#ecfdf5' : '#fef2f2',
-                            border: `1px solid ${m.winnerLabel === 'A' ? '#bbf7d0' : '#fecaca'}`,
-                            color: m.winnerLabel === 'A' ? '#166534' : '#b91c1c',
+                            background: m.winnerLabel === 'D' ? '#fffbeb' : m.winnerLabel === 'A' ? '#ecfdf5' : '#fef2f2',
+                            border: `1px solid ${m.winnerLabel === 'D' ? '#fde68a' : m.winnerLabel === 'A' ? '#bbf7d0' : '#fecaca'}`,
+                            color: m.winnerLabel === 'D' ? '#92400e' : m.winnerLabel === 'A' ? '#166534' : '#b91c1c',
                             fontWeight: 800,
                             fontSize: 12,
                           }}
                         >
-                          Ganó {m.winnerLabel === 'A' ? duelPlayerA : duelPlayerB}
+                          {m.winnerLabel === 'D' ? 'Empate' : `Ganó ${m.winnerLabel === 'A' ? duelPlayerA : duelPlayerB}`}
                         </div>
                       </div>
 
@@ -407,14 +407,14 @@ export default function DuelTab({
                           style={{
                             padding: '6px 10px',
                             borderRadius: 999,
-                            background: m.resultLabel === 'W' ? '#ecfdf5' : '#fef2f2',
-                            border: `1px solid ${m.resultLabel === 'W' ? '#bbf7d0' : '#fecaca'}`,
-                            color: m.resultLabel === 'W' ? '#166534' : '#b91c1c',
+                            background: m.resultLabel === 'D' ? '#fffbeb' : m.resultLabel === 'W' ? '#ecfdf5' : '#fef2f2',
+                            border: `1px solid ${m.resultLabel === 'D' ? '#fde68a' : m.resultLabel === 'W' ? '#bbf7d0' : '#fecaca'}`,
+                            color: m.resultLabel === 'D' ? '#92400e' : m.resultLabel === 'W' ? '#166534' : '#b91c1c',
                             fontWeight: 800,
                             fontSize: 12,
                           }}
                         >
-                          {m.resultLabel === 'W' ? 'Ganaron juntos' : 'Perdieron juntos'}
+                          {m.resultLabel === 'D' ? 'Empataron juntos' : m.resultLabel === 'W' ? 'Ganaron juntos' : 'Perdieron juntos'}
                         </div>
                       </div>
 

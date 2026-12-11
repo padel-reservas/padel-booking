@@ -135,6 +135,7 @@ export type RankingPlayer = {
   matches_played: number;
   wins: number;
   losses: number;
+  draws?: number;
   win_pct: number;
   sets_won: number;
   sets_lost: number;
@@ -167,7 +168,7 @@ export type Match = {
   set2_b: number | null;
   set3_a: number | null;
   set3_b: number | null;
-  winner_team: 'A' | 'B' | null;
+  winner_team: 'A' | 'B' | 'D' | null;
   source: string | null;
   notes: string | null;
   submitted_by_player_id?: number | null;
@@ -230,16 +231,17 @@ export type ChartPoint = {
 
 export type H2HMatch = Match & {
   sideOfPlayerA: 'A' | 'B';
-  winnerLabel: 'A' | 'B';
+  winnerLabel: 'A' | 'B' | 'D';
 };
 
 export type PartnershipMatch = Match & {
   teamTogether: 'A' | 'B';
-  resultLabel: 'W' | 'L';
+  resultLabel: 'W' | 'L' | 'D';
 };
 
 export type ActivityMatch = Match & {
   didWin: boolean;
+  isDraw?: boolean;
   partnerName: string;
   opponent1Name: string;
   opponent2Name: string;
