@@ -192,3 +192,68 @@ export function AvisosAdmin({ push, pin }: { push: Push; pin: string }) {
     </div>
   );
 }
+
+const fold = (v: string) =>
+  v
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+
+// Lista para el admin: quién tiene avisos activados y a quién falta insistirle.
+// activePlayers: jugadores del ranking que jugaron hace poco (más activos primero).
+export function AvisosLista({
+  activePlayers,
+  subscribedNames,
+}: {
+  activePlayers: { name: string; matchesWindow: number }[];
+  subscribedNames: string[];
+}) {
+  const on = new Set(subscribedNames.map(fold));
+  const withAvisos = activePlayers.filter((p) => on.has(fold(p.name)));
+  const activeSet = new Set(activePlayers.map((p) => fold(p.name)));
+  // Con avisos pero que no figuran entre los activos (ej: vos como admin)
+  const extra = subscribedNames.filter((n) => !activeSet.has(fold(n)));
+  const without = activePlayers.filter((p) => !on.has(fold(p.name)));
+
+  const chip: React.CSSProperties = {
+    display: 'inline-block',
+    padding: '4px 10px',
+    borderRadius: 999,
+    fontSize: 13,
+    fontWeight: 600,
+    margin: '0 6px 6px 0',
+  };
+
+  return (
+    <div style={{ marginTop: 18, paddingTop: 18, borderTop: '1px solid #e5e7eb' }}>
+      <h3 style={{ marginTop: 0 }}>Quién tiene avisos</h3>
+      <div style={{ fontSize: 13, color: '#475569', marginBottom: 10 }}>
+        Con avisos: {withAvisos.length + extra.length} · Sin avisos (jugaron en los últimos 60 días): {without.length}
+      </div>
+
+      <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>🔔 Con avisos</div>
+      <div style={{ marginBottom: 10 }}>
+        {[...withAvisos.map((p) => p.name), ...extra].map((n) => (
+          <span key={n} style={{ ...chip, background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#14532d' }}>
+            {n}
+          </span>
+        ))}
+        {withAvisos.length + extra.length === 0 && <span style={{ fontSize: 13 }}>Nadie todavía.</span>}
+      </div>
+
+      <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 6 }}>Sin avisos (los más activos primero)</div>
+      <div>
+        {without.map((p) => (
+          <span key={p.name} style={{ ...chip, background: '#f8fafc', border: '1px solid #e5e7eb', color: '#334155' }}>
+            {p.name}
+            <span style={{ color: '#94a3b8', fontWeight: 500 }}> · {p.matchesWindow}</span>
+          </span>
+        ))}
+        {without.length === 0 && <span style={{ fontSize: 13 }}>Todos los activos ya tienen avisos 🎉</span>}
+      </div>
+      <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 6 }}>El número es la cantidad de partidos en los últimos 12 meses.</div>
+    </div>
+  );
+}

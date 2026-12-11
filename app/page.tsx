@@ -21,7 +21,7 @@ import { useTorneosHistorial } from './lib/torneos';
 import CopaDeLecheTab from './components/CopaDeLecheTab';
 import TorneoInteresTab from './components/TorneoInteresTab';
 import CuadroTab from './components/CuadroTab';
-import { AvisosAdmin, AvisosJugador } from './components/AvisosCard';
+import { AvisosAdmin, AvisosJugador, AvisosLista } from './components/AvisosCard';
 import { fetchSubscribedNames, usePush } from './lib/usePush';
 import fotoFinalistas from './foto-finalistas.jpg';
 
@@ -466,8 +466,9 @@ export default function Page() {
 
   // Quién tiene avisos activados (para la 🔔 que ve el admin en Sugerencias)
   useEffect(() => {
-    if (adminUnlocked && activeTab === 'sugerencias') fetchSubscribedNames().then(setNotifiedNames);
-  }, [adminUnlocked, activeTab, suggestions]);
+    const adminPanelOpen = activeTab === 'turnos' && showAdmin;
+    if (adminUnlocked && (activeTab === 'sugerencias' || adminPanelOpen)) fetchSubscribedNames().then(setNotifiedNames);
+  }, [adminUnlocked, activeTab, suggestions, showAdmin]);
 
   useEffect(() => {
     const saved = window.localStorage.getItem('myPlayerName');
@@ -2463,6 +2464,14 @@ export default function Page() {
               </div>
 
               <AvisosAdmin push={push} pin={pin} />
+
+              <AvisosLista
+                subscribedNames={notifiedNames}
+                activePlayers={officialRanking.all
+                  .filter((p) => p.days_since_last != null && p.days_since_last <= 60)
+                  .sort((a, b) => b.matches_window - a.matches_window || a.name.localeCompare(b.name))
+                  .map((p) => ({ name: p.name, matchesWindow: p.matches_window }))}
+              />
             </>
           )}
         </div>
