@@ -1,6 +1,9 @@
 # Mantiene activa la base de Supabase de la app de poker (poker-greenwich-club).
-# Supabase pausa los proyectos gratis tras ~7 días sin actividad; esta tarea
-# hace una lectura cada 3 días. No toca nada de la app de pádel.
+# Supabase pausa los proyectos gratis tras ~7 días sin actividad. Una lectura no
+# alcanzó (la base se pausó igual), así que cada 3 días ESCRIBE una fila de
+# "latido" llamando a la función public.keepalive() de esa base.
+# Si falla, abre un issue en este repo para que llegue aviso por mail/GitHub.
+# No toca nada de la app de pádel.
 name: Poker keep-alive
 
 on:
@@ -8,18 +11,35 @@ on:
     - cron: "23 15 */3 * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+  issues: write
+
 jobs:
   ping:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Leer la base del poker
+      - name: Escribir latido en la base del poker
         run: |
           set -euo pipefail
           cfg=$(curl -fsS --retry 3 https://poker-greenwich-club.vercel.app/api/config)
           url=$(echo "$cfg" | jq -r .url)
           key=$(echo "$cfg" | jq -r .anonKey)
-          code=$(curl -sS -o /tmp/out -w '%{http_code}' --retry 3 \
-            -H "apikey: $key" "$url/rest/v1/poker_games?select=id&limit=1")
+          code=$(curl -sS -o /tmp/out -w '%{http_code}' --retry 3 -X POST \
+            -H "apikey: $key" -H "Content-Type: application/json" -d '{}' \
+            "$url/rest/v1/rpc/keepalive")
           echo "HTTP $code"; cat /tmp/out; echo
           test "$code" = "200"
+
+      - name: Avisar si falló
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Poker keep-alive falló: la base del poker puede estar pausada"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "$title in:title" --json number --jq 'length')
+          if [ "$open" = "0" ]; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+              --body "El latido a la base del poker falló. Revisá el run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID . Si Supabase la pausó, restaurala desde el dashboard (proyecto dlsxbzslilafedhsovsa)."
+          fi
